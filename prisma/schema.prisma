@@ -1,0 +1,195 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  quality_manager
+  operator
+  auditor
+}
+
+enum CapaStatus {
+  open
+  in_progress
+  closed
+}
+
+enum GapType {
+  missing_records
+  out_of_range
+  expired_training
+  expired_maintenance
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  sites     Site[]
+  users     User[]
+}
+
+model Site {
+  id                String   @id @default(cuid())
+  companyId         String
+  name              String
+  location          String?
+  createdAt         DateTime @default(now())
+  temperatureWindow Int      @default(24)
+  riskWeightMissing Int      @default(4)
+  riskWeightRange   Int      @default(3)
+  riskWeightExpired Int      @default(2)
+
+  company       Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users         UserSite[]
+  evidences     Evidence[]
+  temperatures  TemperatureRecord[]
+  checklists    ChecklistRecord[]
+  gaps          Gap[]
+  capas         Capa[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  companyId    String
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime  @default(now())
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sites   UserSite[]
+}
+
+model UserSite {
+  userId String
+  siteId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  site   Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@id([userId, siteId])
+}
+
+model Evidence {
+  id             String   @id @default(cuid())
+  companyId      String
+  siteId         String
+  uploaderId     String
+  filename       String
+  mimeType       String
+  storageKey     String
+  uploadedAt     DateTime @default(now())
+  documentDate   DateTime
+  category       String
+  area           String
+  responsible    String
+  expiryDate     DateTime?
+  extractedText  String?
+  metadataJson   Json?
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, category, documentDate])
+}
+
+model TemperatureRecord {
+  id            String   @id @default(cuid())
+  siteId        String
+  companyId     String
+  recorderId    String
+  equipmentType String
+  equipmentName String
+  unit          String
+  value         Float
+  expectedMin   Float
+  expectedMax   Float
+  recordedAt    DateTime @default(now())
+  evidenceId    String?
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, recordedAt])
+}
+
+model ChecklistTemplate {
+  id        String   @id @default(cuid())
+  companyId String
+  siteId    String
+  name      String
+  itemsJson Json
+  createdAt DateTime @default(now())
+}
+
+model ChecklistRecord {
+  id          String   @id @default(cuid())
+  companyId   String
+  siteId      String
+  recorderId  String
+  templateId  String
+  answersJson Json
+  comment     String?
+  photoKey    String?
+  createdAt   DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+}
+
+model Gap {
+  id          String   @id @default(cuid())
+  companyId   String
+  siteId      String
+  type        GapType
+  severity    String
+  title       String
+  description String
+  sourceId    String?
+  status      String   @default("open")
+  createdAt   DateTime @default(now())
+  closedAt    DateTime?
+
+  site  Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  capas Capa[]
+
+  @@index([siteId, status, createdAt])
+}
+
+model Capa {
+  id              String     @id @default(cuid())
+  companyId       String
+  siteId          String
+  gapId           String
+  title           String
+  probableCause   String
+  assigneeId      String
+  dueDate         DateTime
+  status          CapaStatus @default(open)
+  closureComment  String?
+  closureFileKey  String?
+  createdBy       String
+  createdAt       DateTime   @default(now())
+  closedBy        String?
+  closedAt        DateTime?
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  gap  Gap  @relation(fields: [gapId], references: [id], onDelete: Cascade)
+}
+
+model DocumentChunk {
+  id         String   @id @default(cuid())
+  companyId  String
+  siteId     String
+  evidenceId String
+  chunkIndex Int
+  content    String
+  embedding  Unsupported("vector")?
+  createdAt  DateTime @default(now())
+
+  @@index([siteId, evidenceId])
+}
